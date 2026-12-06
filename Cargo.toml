@@ -60,27 +60,31 @@ rust-version = "1.98.0"
 [workspace.dependencies]
 arc-swap = "1.7"
 libc = "0.2.176"
+# flawless-neo/wasip3: every lance-* workspace dep declared with
+# default-features = false so that downstream wasip3 consumers don't
+# transitively re-enable `native-runtime` (and through it `tokio/rt-
+# multi-thread` + `tokio/fs`).
 lance = { version = "=16.0.0-beta.10", path = "./rust/lance", default-features = false }
-lance-arrow = { version = "=16.0.0-beta.10", path = "./rust/lance-arrow" }
-lance-core = { version = "=16.0.0-beta.10", path = "./rust/lance-core" }
-lance-datafusion = { version = "=16.0.0-beta.10", path = "./rust/lance-datafusion" }
-lance-datafusion-exec = { version = "=16.0.0-beta.10", path = "./rust/lance-datafusion-exec" }
-lance-datagen = { version = "=16.0.0-beta.10", path = "./rust/lance-datagen" }
-lance-derive = { version = "=16.0.0-beta.10", path = "./rust/lance-derive" }
-lance-encoding = { version = "=16.0.0-beta.10", path = "./rust/lance-encoding" }
-lance-file = { version = "=16.0.0-beta.10", path = "./rust/lance-file" }
-lance-geo = { version = "=16.0.0-beta.10", path = "./rust/lance-geo" }
-lance-index = { version = "=16.0.0-beta.10", path = "./rust/lance-index" }
-lance-index-core = { version = "=16.0.0-beta.10", path = "./rust/lance-index-core" }
+lance-arrow = { version = "=16.0.0-beta.10", path = "./rust/lance-arrow", default-features = false }
+lance-core = { version = "=16.0.0-beta.10", path = "./rust/lance-core", default-features = false }
+lance-datafusion = { version = "=16.0.0-beta.10", path = "./rust/lance-datafusion", default-features = false }
+lance-datafusion-exec = { version = "=16.0.0-beta.10", path = "./rust/lance-datafusion-exec", default-features = false }
+lance-datagen = { version = "=16.0.0-beta.10", path = "./rust/lance-datagen", default-features = false }
+lance-derive = { version = "=16.0.0-beta.10", path = "./rust/lance-derive", default-features = false }
+lance-encoding = { version = "=16.0.0-beta.10", path = "./rust/lance-encoding", default-features = false }
+lance-file = { version = "=16.0.0-beta.10", path = "./rust/lance-file", default-features = false }
+lance-geo = { version = "=16.0.0-beta.10", path = "./rust/lance-geo", default-features = false }
+lance-index = { version = "=16.0.0-beta.10", path = "./rust/lance-index", default-features = false }
+lance-index-core = { version = "=16.0.0-beta.10", path = "./rust/lance-index-core", default-features = false }
 lance-io = { version = "=16.0.0-beta.10", path = "./rust/lance-io", default-features = false }
-lance-jsonb = { version = "=16.0.0-beta.10", path = "./rust/lance-jsonb" }
-lance-linalg = { version = "=16.0.0-beta.10", path = "./rust/lance-linalg" }
-lance-namespace = { version = "=16.0.0-beta.10", path = "./rust/lance-namespace" }
-lance-namespace-impls = { version = "=16.0.0-beta.10", path = "./rust/lance-namespace-impls" }
+lance-jsonb = { version = "=16.0.0-beta.10", path = "./rust/lance-jsonb", default-features = false }
+lance-linalg = { version = "=16.0.0-beta.10", path = "./rust/lance-linalg", default-features = false }
+lance-namespace = { version = "=16.0.0-beta.10", path = "./rust/lance-namespace", default-features = false }
+lance-namespace-impls = { version = "=16.0.0-beta.10", path = "./rust/lance-namespace-impls", default-features = false }
 lance-namespace-reqwest-client = "0.13.0"
-lance-select = { version = "=16.0.0-beta.10", path = "./rust/lance-select" }
-lance-tokenizer = { version = "=16.0.0-beta.10", path = "./rust/lance-tokenizer" }
-lance-table = { version = "=16.0.0-beta.10", path = "./rust/lance-table" }
+lance-select = { version = "=16.0.0-beta.10", path = "./rust/lance-select", default-features = false }
+lance-tokenizer = { version = "=16.0.0-beta.10", path = "./rust/lance-tokenizer", default-features = false }
+lance-table = { version = "=16.0.0-beta.10", path = "./rust/lance-table", default-features = false }
 lance-table-runtime = { version = "=16.0.0-beta.10", path = "./rust/lance-table-runtime", default-features = false }
 lance-test-macros = { version = "=16.0.0-beta.10", path = "./rust/lance-test-macros" }
 lance-testing = { version = "=16.0.0-beta.10", path = "./rust/lance-testing" }
@@ -94,7 +98,9 @@ arrow-array = "59.2.0"
 arrow-buffer = "59.2.0"
 arrow-cast = "59.2.0"
 arrow-data = "59.2.0"
-arrow-ipc = { version = "59.2.0", features = ["zstd"] }
+# flawless-neo/wasip3: drop the `zstd` feature from workspace arrow-ipc
+# so zstd-sys C build-script does not break wasm32-wasip3.
+arrow-ipc = { version = "59.2.0", default-features = false }
 arrow-ord = "59.2.0"
 arrow-row = "59.2.0"
 arrow-schema = "59.2.0"
@@ -237,11 +243,15 @@ syn = { version = "2.0.37", features = ["full"] }
 lindera = { version = "3.0.7" }
 tempfile = "3.10"
 test-log = { version = "0.2.15" }
-tokio = { version = "1.23", features = [
-    "rt-multi-thread",
+# flawless-neo/wasip3: drop `rt-multi-thread` and `fs` from the
+# workspace-wide tokio feature set; per-crate `native-runtime` features
+# re-enable them for native builds.
+tokio = { version = "1.23", default-features = false, features = [
+    "rt",
     "macros",
-    "fs",
     "sync",
+    "io-util",
+    "time",
 ] }
 tokio-stream = "0.1.14"
 tokio-util = { version = "0.7.16" }

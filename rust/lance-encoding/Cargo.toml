@@ -54,9 +54,11 @@ rand_xoshiro = { workspace = true }
 proptest.workspace = true
 
 [features]
-default = ["lz4", "zstd", "bitpacking", "pcodec"]
+default = ["lz4", "zstd", "bitpacking", "pcodec", "native-runtime"]
 # Retained for compatibility; protobuf sources are now checked in.
 protoc = []
+# flawless-neo/wasip3: see lance-core/Cargo.toml.
+native-runtime = ["tokio/rt-multi-thread", "tokio/fs"]
 bitpacking = ["dep:lance-bitpacking"]
 lz4 = ["dep:lz4"]
 zstd = ["dep:zstd"]

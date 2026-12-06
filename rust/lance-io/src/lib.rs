@@ -16,11 +16,26 @@ use lance_core::{Error, Result};
 #[cfg(target_os = "linux")]
 pub(crate) mod direct;
 pub mod ffi;
+// flawless-neo/wasip2: the `local` module wraps the native filesystem
+// via tokio::fs + object_store::local; gated off wasm because wasi
+// single-threaded has no equivalent surface and the wasip2 path
+// routes through the WIT host-import shim instead
+// (extensions/lancedb/src/object_store_shim.rs in the consuming repo).
+#[cfg(not(target_arch = "wasm32"))]
 pub mod local;
 pub mod object_reader;
 pub mod object_store;
+// flawless-neo/wasip2: ObjectWriter (cloud/memory buffer→put path) is
+// available on wasm so WitHostObjectStore can back lance-file /
+// lance-table writes. LocalWriter (tokio::fs) stays gated inside
+// object_writer.rs.
 pub mod object_writer;
 pub mod scheduler;
+// flawless-neo/wasip2: LocalSpillStore uses ObjectStore::local() +
+// Path::from_absolute_path + object_writer::WriteResult — all gated
+// off wasm. Spill is only consumed by lance / lance-datafusion /
+// lance-index (out of v1 wasip2 scope per R13+R14 deferral).
+#[cfg(not(target_arch = "wasm32"))]
 pub mod spill;
 pub mod stream;
 #[cfg(test)]

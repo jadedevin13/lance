@@ -76,6 +76,7 @@ pub fn relative_deletion_file_path(fragment_id: u64, deletion_file: &DeletionFil
 /// A deletion vector whose bitmap encoding is at most `inline_max_bytes` is
 /// returned inline (see [`DeletionFile::inline`]) and no file is written; `0`
 /// always writes a file.
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn write_deletion_file(
     base: &Path,
     fragment_id: u64,

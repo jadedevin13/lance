@@ -60,9 +60,16 @@ tokio = { workspace = true, features = ["test-util"] }
 tracing-mock.workspace = true
 
 [features]
+default = ["native-runtime", "bitpacking"]
 dynamodb = ["dep:aws-sdk-dynamodb", "dep:aws-credential-types", "lance-io/aws"]
 # Retained for compatibility; protobuf sources are now checked in.
 protoc = []
+# flawless-neo/wasip3: see lance-core/Cargo.toml.
+native-runtime = ["tokio/rt-multi-thread", "tokio/fs"]
+# flawless-neo/wasip3: lance-encoding requires bitpacking unconditionally
+# (see lance-file/Cargo.toml). Propagate so downstream consumers
+# always get InlineBitpacking + OutOfLineBitpacking in scope.
+bitpacking = ["lance-file/bitpacking"]
 
 [[bench]]
 name = "row_id_index"

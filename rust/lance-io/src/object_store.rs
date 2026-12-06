@@ -36,11 +36,16 @@ use object_store::{
     ListResult, ObjectMeta, ObjectStore as OSObjectStore, PutMode, PutOptions, PutPayload,
     path::Path,
 };
+#[cfg(not(target_arch = "wasm32"))]
 use providers::local::FileStoreProvider;
 use providers::memory::MemoryStoreProvider;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
+// flawless-neo/wasip2: local-fs imports gated off wasm. The wasip2
+// path routes through the WIT host-import shim; LocalObjectReader +
+// LocalWriter are unreachable on wasm.
+#[cfg(not(target_arch = "wasm32"))]
 use super::local::LocalObjectReader;
 #[cfg(target_os = "linux")]
 use crate::direct::DirectObjectReader;
@@ -80,11 +85,13 @@ pub(crate) mod test_utils;
 pub mod throttle;
 mod tracing;
 use crate::object_reader::SmallReader;
-use crate::object_writer::{LocalWriter, WriteResult};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::object_writer::LocalWriter;
+use crate::object_writer::{ObjectWriter, WriteResult};
 use crate::scheduler::{SCHEDULER_ERROR_MODE_STORAGE_OPTION, SchedulerErrorMode};
-use crate::traits::{Writer, copy_reader_with_progress};
+use crate::traits::{WriteExt, Writer, copy_reader_with_progress};
 use crate::utils::tracking_store::{IOTracker, IoStats};
-use crate::{object_reader::CloudObjectReader, object_writer::ObjectWriter, traits::Reader};
+use crate::{object_reader::CloudObjectReader, traits::Reader};
 use lance_core::{Error, Result};
 use local_staging::{LocalStagingPaths, remove_local_staging_file};
 
@@ -233,11 +240,12 @@ fn stream_copy_error(
 pub use providers::{CommitHandlerType, ObjectStoreProvider, ObjectStoreRegistry};
 pub use read_dir::ReadDirOptions;
 pub use storage_options::{
-    BASE_SCOPED_OPTION_PREFIX, BaseScopedStorageOptionsProvider, EXPIRES_AT_MILLIS_KEY,
-    LanceNamespaceStorageOptionsProvider, REFRESH_OFFSET_MILLIS_KEY, StorageOptionsAccessor,
-    StorageOptionsProvider, has_base_scoped_options, parse_base_scoped_key,
-    resolve_base_scoped_options,
+	BASE_SCOPED_OPTION_PREFIX, BaseScopedStorageOptionsProvider, EXPIRES_AT_MILLIS_KEY,
+	REFRESH_OFFSET_MILLIS_KEY, StorageOptionsAccessor, StorageOptionsProvider,
+	has_base_scoped_options, parse_base_scoped_key, resolve_base_scoped_options,
 };
+#[cfg(feature = "namespace")]
+pub use storage_options::LanceNamespaceStorageOptionsProvider;
 
 #[async_trait]
 pub trait ObjectStoreExt {
@@ -851,6 +859,12 @@ pub fn uri_to_url(uri: &str) -> Result<Url> {
     }
 }
 
+// flawless-neo/wasip2: path_abs depends on #![feature(wasip2)] which
+// requires nightly; gate the whole local-fs expand_path helper off
+// wasm. wasip2 builds route storage through the WIT host-import shim
+// (extensions/lancedb/src/object_store_shim.rs in the consuming
+// repo), so local-path expansion never runs.
+#[cfg(not(target_arch = "wasm32"))]
 fn expand_path(str_path: impl AsRef<str>) -> Result<std::path::PathBuf> {
     let str_path = str_path.as_ref();
     let expanded = expand_tilde_path(str_path).unwrap_or_else(|| str_path.into());
@@ -871,6 +885,14 @@ fn expand_path(str_path: impl AsRef<str>) -> Result<std::path::PathBuf> {
     }
 
     Ok(expanded_path)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn expand_path(str_path: impl AsRef<str>) -> Result<std::path::PathBuf> {
+    // wasip2 has no native filesystem to expand against. Return the
+    // input unchanged; the WIT host-import shim handles path
+    // resolution upstream.
+    Ok(std::path::PathBuf::from(str_path.as_ref()))
 }
 
 fn expand_tilde_path(path: &str) -> Option<std::path::PathBuf> {
@@ -1255,6 +1277,12 @@ impl ObjectStore {
     }
 
     /// Local object store.
+    ///
+    /// flawless-neo/wasip2: gated off wasm because FileStoreProvider
+    /// lives in the local-fs provider module. wasip2 builds use
+    /// `ObjectStore::memory()` for tests + the WIT host-import shim
+    /// for production paths.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn local() -> Self {
         let provider = FileStoreProvider;
         provider
@@ -1702,6 +1730,7 @@ impl ObjectStore {
     pub async fn open(&self, path: &Path) -> Result<Box<dyn Reader>> {
         let io_parallelism = self.io_parallelism();
         match self.scheme.as_str() {
+            #[cfg(not(target_arch = "wasm32"))]
             "file" if self.has_direct_local_paths() => {
                 LocalObjectReader::open_with_tracker(
                     path,
@@ -1813,6 +1842,7 @@ impl ObjectStore {
         }
 
         match self.scheme.as_str() {
+            #[cfg(not(target_arch = "wasm32"))]
             "file" if self.has_direct_local_paths() => {
                 LocalObjectReader::open_with_tracker(
                     path,
@@ -1916,6 +1946,9 @@ impl ObjectStore {
     }
 
     /// Create an [ObjectWriter] from local [std::path::Path]
+    ///
+    /// flawless-neo/wasip2: local-fs helpers gated off wasm.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn create_local_writer(path: &std::path::Path) -> Result<ObjectWriter> {
         let object_store = Self::local();
         let absolute_path = expand_path(path.to_string_lossy())?;
@@ -1924,6 +1957,9 @@ impl ObjectStore {
     }
 
     /// Open an [Reader] from local [std::path::Path]
+    ///
+    /// flawless-neo/wasip2: local-fs helpers gated off wasm.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn open_local(path: &std::path::Path) -> Result<Box<dyn Reader>> {
         let object_store = Self::local();
         let absolute_path = expand_path(path.to_string_lossy())?;
@@ -1943,6 +1979,7 @@ impl ObjectStore {
         diagnostics: &CopyDiagnostics,
     ) -> Result<Box<dyn Writer>> {
         match self.scheme.as_str() {
+            #[cfg(not(target_arch = "wasm32"))]
             "file" if self.has_direct_local_paths() => {
                 let local_path = super::local::to_local_path(path);
                 let local_path = std::path::PathBuf::from(&local_path);
@@ -2863,6 +2900,7 @@ impl ObjectStore {
             metrics.record(&result, 0);
             return result;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if self.has_absolute_local_mapping() && self.is_local() {
             // The local file system provider needs to delete both files and directories.
             // Counted as a single delete request, matching how `delete_stream`
@@ -2898,6 +2936,7 @@ impl ObjectStore {
         for location in deferred {
             self.inner.delete(&location).await?;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if self.has_absolute_local_mapping() && self.scheme == "file-object-store" {
             // file-object-store tries to do everything as similarly as possible to the remote
             // object stores. But we still have to delete the directory entries afterwards.

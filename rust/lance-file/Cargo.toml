@@ -50,8 +50,16 @@ test-log.workspace = true
 libc.workspace = true
 
 [features]
+default = ["native-runtime", "bitpacking"]
 # Retained for compatibility; protobuf sources are now checked in.
 protoc = []
+# flawless-neo/wasip3: see lance-core/Cargo.toml.
+native-runtime = ["tokio/rt-multi-thread", "tokio/fs"]
+# flawless-neo/wasip3: lance-encoding's source references InlineBitpacking
+# + OutOfLineBitpacking unconditionally — propagate the feature
+# through so consumers always get the symbols. Pure-Rust crate, no
+# wasi cost.
+bitpacking = ["lance-encoding/bitpacking"]
 
 [[bench]]
 name = "reader"

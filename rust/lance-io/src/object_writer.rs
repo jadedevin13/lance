@@ -23,6 +23,7 @@ use lance_core::{Error, Result};
 use tracing::Instrument;
 
 use crate::traits::Writer;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::utils::tracking_store::{IOTracker, IoMetricsGuard};
 use tokio::runtime::Handle;
 
@@ -125,11 +126,10 @@ pub struct ObjectWriter {
     use_constant_size_upload_parts: bool,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct WriteResult {
-    pub size: usize,
-    pub e_tag: Option<String>,
-}
+// flawless-neo/wasip2: moved to `crate::traits::WriteResult` so the
+// Writer trait signature compiles on wasm. Re-exported here for
+// callers that previously imported via `object_writer::WriteResult`.
+pub use crate::traits::WriteResult;
 
 /// An object-store upload failure, annotated with what Lance was uploading.
 ///
@@ -779,6 +779,8 @@ impl Writer for ObjectWriter {
     }
 }
 
+// flawless-neo/wasip2: LocalWriter uses tokio::fs + tempfile; native only.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct LocalWriter {
     path: Path,
     state: LocalWriteState,
@@ -834,6 +836,7 @@ fn close_file_raw(file: std::fs::File) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 enum LocalWriteState {
     Writing(Box<WritingState>),
@@ -846,6 +849,7 @@ enum LocalWriteState {
     Poisoned,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct WritingState {
     writer: tokio::io::BufWriter<tokio::fs::File>,
     cursor: usize,
@@ -860,8 +864,10 @@ struct WritingState {
 
 /// Buffer capacity for [`LocalWriter`] to coalesce small writes and 64-byte
 /// alignment padding into fewer `spawn_blocking` `write(2)` syscalls.
+#[cfg(not(target_arch = "wasm32"))]
 const LOCAL_WRITER_BUFFER_CAPACITY: usize = 256 * 1024;
 
+#[cfg(not(target_arch = "wasm32"))]
 impl LocalWriter {
     pub fn new(
         file: tokio::fs::File,
@@ -972,6 +978,7 @@ impl LocalWriter {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl AsyncWrite for LocalWriter {
     fn poll_write(
         mut self: Pin<&mut Self>,
@@ -1089,6 +1096,7 @@ impl AsyncWrite for LocalWriter {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[async_trait]
 impl Writer for LocalWriter {
     async fn tell(&mut self) -> Result<usize> {
@@ -1120,6 +1128,7 @@ impl Writer for LocalWriter {
 }
 
 // Based on object store's implementation.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn get_etag(metadata: &std::fs::Metadata) -> String {
     let inode = get_inode(metadata);
     let size = metadata.len();
@@ -1135,12 +1144,12 @@ pub fn get_etag(metadata: &std::fs::Metadata) -> String {
     format!("\"{inode:x}-{mtime:x}-{size:x}\"")
 }
 
-#[cfg(unix)]
+#[cfg(all(not(target_arch = "wasm32"), unix))]
 fn get_inode(metadata: &std::fs::Metadata) -> u64 {
     std::os::unix::fs::MetadataExt::ino(metadata)
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(target_arch = "wasm32"), not(unix)))]
 fn get_inode(_metadata: &std::fs::Metadata) -> u64 {
     0
 }
@@ -1967,6 +1976,7 @@ mod tests {
         object_writer.abort().await;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
     async fn test_local_writer_shutdown() {
         let tmp = lance_core::utils::tempfile::TempStdDir::default();
@@ -2002,6 +2012,7 @@ mod tests {
         assert_eq!(stats.written_bytes, data.len() as u64);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
     async fn test_local_writer_flush_failure_does_not_publish() {
         let tmp = lance_core::utils::tempfile::TempStdDir::default();

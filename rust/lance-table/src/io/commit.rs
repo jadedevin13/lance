@@ -40,7 +40,10 @@ use futures::{
     stream::BoxStream,
 };
 use lance_file::format::{MAGIC, MAJOR_VERSION, MINOR_VERSION};
-use lance_io::object_writer::{ObjectWriter, WriteResult, get_etag};
+use lance_io::object_writer::ObjectWriter;
+#[cfg(not(target_arch = "wasm32"))]
+use lance_io::object_writer::get_etag;
+use lance_io::traits::WriteResult;
 use object_store::ObjectStoreExt as OSObjectStoreExt;
 use object_store::{
     Error as ObjectStoreError, GetOptions, GetRange, ObjectStore as OSObjectStore, path::Path,
@@ -218,6 +221,10 @@ pub type ManifestWriter = for<'a> fn(
 /// Canonical manifest writer; its function item type exactly matches `ManifestWriter`.
 /// Rationale: keep a crate-local writer implementation so call sites can pass this function
 /// directly without non-primitive casts or lifetime coercions.
+///
+/// flawless-neo/wasip2: ObjectWriter is available on wasm (cloud/memory
+/// buffer→put path). Local-fs get_etag helpers for version hints remain
+/// native-only below.
 pub fn write_manifest_file_to_path<'a>(
     object_store: &'a ObjectStore,
     manifest: &'a mut Manifest,
@@ -349,11 +356,18 @@ async fn current_manifest_path(
     object_store: &ObjectStore,
     base: &Path,
 ) -> Result<ManifestLocation> {
+    #[cfg(not(target_arch = "wasm32"))]
     if object_store.has_direct_local_paths() {
         if let Ok(Some(location)) = current_manifest_local(base) {
             return Ok(location);
         }
     } else if uses_version_hint(object_store)
+        && let Some(location) = read_version_hint_and_probe(object_store, base).await
+    {
+        return Ok(location);
+    }
+    #[cfg(target_arch = "wasm32")]
+    if uses_version_hint(object_store)
         && let Some(location) = read_version_hint_and_probe(object_store, base).await
     {
         return Ok(location);
@@ -417,12 +431,20 @@ pub async fn write_version_hint(object_store: &ObjectStore, base: &Path, version
     }
     let hint_path = version_hint_path(base);
     let content = serde_json::to_vec(&VersionHint { version }).expect("serialize version hint");
+    #[cfg(not(target_arch = "wasm32"))]
     if let Err(e) = object_store.put(&hint_path, content.as_slice()).await {
         if cfg!(windows) && object_store.is_local() {
             debug!("Failed to write version hint file for version {version}: {e}");
         } else {
             tracing::warn!("Failed to write version hint file for version {version}: {e}");
         }
+    }
+    // flawless-neo/wasip2: ObjectStore::put is gated off wasm; this
+    // fn no-ops on wasm and the hint write happens through the WIT
+    // host-import shim if needed.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (hint_path, content);
     }
 }
 
@@ -681,6 +703,11 @@ async fn resolve_version_from_listing(
 // This is an optimized function that searches for the latest manifest. In
 // object_store, list operations lookup metadata for each file listed. This
 // method only gets the metadata for the found latest manifest.
+//
+// flawless-neo/wasip2: uses lance_io::local + Path::from_filesystem_path
+// + get_etag (object_writer) — all gated off wasm. The wasm callers
+// reach manifests via the generic object-store path instead.
+#[cfg(not(target_arch = "wasm32"))]
 fn current_manifest_local(base: &Path) -> std::io::Result<Option<ManifestLocation>> {
     let path = lance_io::local::to_local_path(&base.clone().join(VERSIONS_DIR));
     let entries = std::fs::read_dir(path)?;

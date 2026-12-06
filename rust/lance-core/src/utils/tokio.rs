@@ -255,6 +255,14 @@ fn default_io_core_reservation(cpus: usize) -> usize {
     (cpus / 4).min(2)
 }
 
+// flawless-neo/wasip2: the wasip2 build runs on the current-thread
+// runtime; new_multi_thread + max_blocking_threads + worker_threads
+// all live on the multi-thread Builder which only compiles with the
+// `rt-multi-thread` tokio feature (gated under `native-runtime` in
+// this crate's Cargo.toml). Under wasip2 a current-thread runtime
+// is used instead and spawn_blocking has no thread pool to land on
+// — see spawn_cpu() below.
+#[cfg(feature = "native-runtime")]
 fn create_runtime() -> Runtime {
     Builder::new_multi_thread()
         .thread_name("lance-cpu")
@@ -262,6 +270,14 @@ fn create_runtime() -> Runtime {
         .worker_threads(1)
         // keep the thread alive "forever"
         .thread_keep_alive(Duration::from_secs(u64::MAX))
+        .build()
+        .unwrap()
+}
+
+#[cfg(not(feature = "native-runtime"))]
+fn create_runtime() -> Runtime {
+    Builder::new_current_thread()
+        .thread_name("lance-cpu")
         .build()
         .unwrap()
 }
@@ -304,7 +320,7 @@ extern "C" fn atfork_tokio_child() {
     RUNTIME_INSTALLED.store(false, Ordering::SeqCst);
 }
 
-#[cfg(not(windows))]
+#[cfg(all(unix, not(target_arch = "wasm32")))]
 fn install_atfork() {
     // SAFETY: `atfork_tokio_child` has the required C ABI and signature and is
     // valid for the process lifetime. The other handlers are `None`, and the
@@ -312,7 +328,9 @@ fn install_atfork() {
     unsafe { libc::pthread_atfork(None, None, Some(atfork_tokio_child)) };
 }
 
-#[cfg(windows)]
+// flawless-neo/wasip2: wasi single-threaded has no fork(); skip the
+// at-fork hook entirely on wasm32.
+#[cfg(any(windows, target_arch = "wasm32"))]
 fn install_atfork() {}
 
 /// Spawn a future onto the current tokio runtime, like [`tokio::spawn`].
@@ -634,12 +652,25 @@ fn spawn_erased(task: Arc<dyn RunOnce>) -> tokio::task::JoinHandle<()> {
     // Propagate the current span into the task
     let span = Span::current();
     let compute_concurrency = COMPUTE_CONCURRENCY.try_with(|limit| *limit).ok().flatten();
-    global_cpu_runtime().spawn_blocking(move || {
-        let _span_guard = span.enter();
-        // SAFETY: tokio runs a blocking task exactly once, and the caller in
-        // `spawn_cpu` reads `output` only after this task's join handle resolves.
-        COMPUTE_CONCURRENCY.sync_scope(compute_concurrency, || unsafe { task.run() });
-    })
+    #[cfg(feature = "native-runtime")]
+    {
+        global_cpu_runtime().spawn_blocking(move || {
+            let _span_guard = span.enter();
+            // SAFETY: tokio runs a blocking task exactly once, and the caller in
+            // `spawn_cpu` reads `output` only after this task's join handle resolves.
+            COMPUTE_CONCURRENCY.sync_scope(compute_concurrency, || unsafe { task.run() });
+        })
+    }
+    #[cfg(not(feature = "native-runtime"))]
+    {
+        // flawless-neo/wasip3: spawn_blocking requires a thread pool and is
+        // unavailable on the single-threaded WASI runtime. Run the task on
+        // the current-thread tokio runtime instead.
+        tokio::task::spawn(async move {
+            let _span_guard = span.enter();
+            COMPUTE_CONCURRENCY.sync_scope(compute_concurrency, || unsafe { task.run() });
+        })
+    }
 }
 
 #[cfg(test)]
