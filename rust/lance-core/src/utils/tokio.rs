@@ -583,6 +583,29 @@ impl Drop for ErasedTask {
 /// needs to wait on a channel/lock/I/O, keep the waiting in an async task and only
 /// hand the pure-CPU portion to `spawn_cpu`, e.g. build each batch with `spawn_cpu`
 /// and dispatch it with `tx.send(batch).await` in the surrounding async code.
+#[cfg(all(feature = "wasip3", not(feature = "native-runtime")))]
+pub fn spawn_cpu<
+    E: std::error::Error + Send + 'static,
+    F: FnOnce() -> std::result::Result<R, E> + Send + 'static,
+    R: Send + 'static,
+>(
+    func: F,
+) -> impl Future<Output = std::result::Result<R, E>> {
+    // flawless-neo/wasip3: schedule onto the native WASI 0.3 Component Model
+    // async executor via `wasip3::wit_bindgen::spawn_local` (no Tokio runtime
+    // required).
+    let span = Span::current();
+    let compute_concurrency = COMPUTE_CONCURRENCY.try_with(|limit| *limit).ok().flatten();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    wasip3::wit_bindgen::spawn_local(async move {
+        let _span_guard = span.enter();
+        let output = COMPUTE_CONCURRENCY.sync_scope(compute_concurrency, func);
+        let _ = tx.send(output);
+    });
+    rx.map(|res| res.expect("wasip3 spawn_local task dropped without sending output"))
+}
+
+#[cfg(not(all(feature = "wasip3", not(feature = "native-runtime"))))]
 pub fn spawn_cpu<
     E: std::error::Error + Send + 'static,
     F: FnOnce() -> std::result::Result<R, E> + Send + 'static,

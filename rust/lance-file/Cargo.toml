@@ -55,6 +55,7 @@ default = ["native-runtime", "bitpacking"]
 protoc = []
 # flawless-neo/wasip3: see lance-core/Cargo.toml.
 native-runtime = ["tokio/rt-multi-thread", "tokio/fs"]
+wasip3 = ["lance-core/wasip3", "lance-io/wasip3"]
 # flawless-neo/wasip3: lance-encoding's source references InlineBitpacking
 # + OutOfLineBitpacking unconditionally — propagate the feature
 # through so consumers always get the symbols. Pure-Rust crate, no

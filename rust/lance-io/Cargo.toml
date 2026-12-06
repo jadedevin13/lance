@@ -102,6 +102,7 @@ default = ["aws", "azure", "gcp", "native-runtime", "namespace"]
 # routes through the WIT host-import shim (extensions/lancedb/src/
 # object_store_shim.rs in the consuming repo).
 native-runtime = ["tokio/rt-multi-thread", "tokio/fs"]
+wasip3 = ["lance-core/wasip3"]
 metrics = ["dep:metrics"]
 # flawless-neo/wasip2: opt-in for the lance-namespace catalog API.
 # Native builds default-on. wasip2 builds skip; the dep pulls

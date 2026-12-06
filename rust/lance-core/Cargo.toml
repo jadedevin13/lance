@@ -41,6 +41,7 @@ tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+wasip3 = { version = "0.11.0", features = ["async-spawn"], optional = true }
 twox-hash.workspace = true
 url.workspace = true
 log.workspace = true
@@ -67,6 +68,9 @@ metrics = ["dep:metrics"]
 # wasip3 builds use --no-default-features and the engine runs on
 # current-thread.
 native-runtime = ["tokio/rt-multi-thread", "tokio/fs"]
+# flawless-neo/wasip3: use WASI 0.3 native Component Model async executor
+# (`wasip3::wit_bindgen::spawn_local`) instead of a Tokio thread pool.
+wasip3 = ["dep:wasip3"]
 
 [[bench]]
 name = "cache_keys"
