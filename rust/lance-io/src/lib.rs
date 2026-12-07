@@ -23,6 +23,36 @@ pub mod ffi;
 // (extensions/lancedb/src/object_store_shim.rs in the consuming repo).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod local;
+// flawless-neo/wasip3: wasm has no native filesystem. These stubs keep the
+// `has_absolute_local_mapping()` / `has_direct_local_paths()` branches of
+// `ObjectStore` compiling; both predicates are false on wasm, so they never run.
+#[cfg(target_arch = "wasm32")]
+pub mod local {
+    use std::collections::HashSet;
+
+    use chrono::{DateTime, Utc};
+    use lance_core::{Error, Result};
+    use object_store::path::Path;
+
+    pub fn to_local_path(path: &Path) -> String {
+        format!("/{path}")
+    }
+
+    pub(crate) fn remove_empty_dirs(
+        _root: &Path,
+        _retained_dirs: &HashSet<Path>,
+        _verified_dirs: &HashSet<Path>,
+        _unmodified_since: Option<DateTime<Utc>>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn copy_file(_from: &Path, _to: &Path) -> Result<()> {
+        Err(Error::not_supported(
+            "local file copy is not available on wasm".to_string(),
+        ))
+    }
+}
 pub mod object_reader;
 pub mod object_store;
 // flawless-neo/wasip2: ObjectWriter (cloud/memory buffer→put path) is

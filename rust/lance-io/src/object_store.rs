@@ -63,6 +63,7 @@ mod list_retry;
 mod local_mutation;
 #[cfg(unix)]
 pub use local_mutation::LocalFileMutation;
+#[cfg(not(target_arch = "wasm32"))]
 mod local_staging;
 #[cfg(feature = "metrics")]
 pub mod metrics;
@@ -93,6 +94,7 @@ use crate::traits::{WriteExt, Writer, copy_reader_with_progress};
 use crate::utils::tracking_store::{IOTracker, IoStats};
 use crate::{object_reader::CloudObjectReader, traits::Reader};
 use lance_core::{Error, Result};
+#[cfg(not(target_arch = "wasm32"))]
 use local_staging::{LocalStagingPaths, remove_local_staging_file};
 
 /// The OpenDAL adapter decoded these filenames for directory display.
@@ -1491,6 +1493,7 @@ impl ObjectStore {
         if let Some(local_dir_operations) = &self.local_dir_operations {
             return local_dir_operations.canonicalize(path).await;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if self.has_absolute_local_mapping() {
             return canonicalize_local_io_result(
                 tokio::fs::canonicalize(super::local::to_local_path(path)).await,
@@ -2179,6 +2182,7 @@ impl ObjectStore {
     /// See [`Self::read_local_staging_files`] for an example of finding and removing
     /// old staging files after an interrupted write.
     pub async fn delete(&self, path: &Path) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(local_path) = self.local_staging_path(path)? {
             // LocalFileSystem rejects its reserved staging names, even for deletion.
             return remove_local_staging_file(path, &local_path, &self.io_tracker).await;
@@ -2206,31 +2210,38 @@ impl ObjectStore {
         &self,
         locations: BoxStream<'static, object_store::Result<Path>>,
     ) -> BoxStream<'static, object_store::Result<Path>> {
-        let Some(staging_paths) = LocalStagingPaths::for_store(self) else {
-            return self.inner.delete_stream(locations);
-        };
-        let inner = Arc::clone(&self.inner);
-        let io_tracker = self.io_tracker.clone();
-        locations
-            .map(move |location| {
-                let staging_paths = staging_paths.clone();
-                let inner = Arc::clone(&inner);
-                let io_tracker = io_tracker.clone();
-                async move {
-                    let location = location?;
-                    match staging_paths.resolve(&location)? {
-                        Some(local_path) => {
-                            remove_local_staging_file(&location, &local_path, &io_tracker)
-                                .await
-                                .map_err(|error| staging_delete_error(&location, error))?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.inner.delete_stream(locations)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(staging_paths) = LocalStagingPaths::for_store(self) else {
+                return self.inner.delete_stream(locations);
+            };
+            let inner = Arc::clone(&self.inner);
+            let io_tracker = self.io_tracker.clone();
+            locations
+                .map(move |location| {
+                    let staging_paths = staging_paths.clone();
+                    let inner = Arc::clone(&inner);
+                    let io_tracker = io_tracker.clone();
+                    async move {
+                        let location = location?;
+                        match staging_paths.resolve(&location)? {
+                            Some(local_path) => {
+                                remove_local_staging_file(&location, &local_path, &io_tracker)
+                                    .await
+                                    .map_err(|error| staging_delete_error(&location, error))?;
+                            }
+                            None => inner.delete(&location).await?,
                         }
-                        None => inner.delete(&location).await?,
+                        Ok(location)
                     }
-                    Ok(location)
-                }
-            })
-            .buffer_unordered(self.io_parallelism())
-            .boxed()
+                })
+                .buffer_unordered(self.io_parallelism())
+                .boxed()
+        }
     }
 
     /// AWS S3 and GCS reject a single-shot server-side copy whose source is

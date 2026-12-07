@@ -5,6 +5,7 @@ use std::fs::File;
 use std::ops::Range;
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::local::join_local_io;
 #[cfg(windows)]
 use crate::local::read_exact_at;
@@ -747,6 +748,7 @@ impl Reader for SmallReader {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn stream_local_range(
     file: Arc<File>,
     path: Path,
